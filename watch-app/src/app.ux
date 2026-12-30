@@ -1,0 +1,147 @@
+<script>
+import interconnect from '@system.interconnect'
+import storage from '@system.storage'
+import vibrator from '@system.vibrator'
+
+const STORAGE_KEY = 'geowatch_notifications_v1'
+const MAX_ITEMS = 100
+
+export default {
+  data: {
+    conn: null,
+    notifications: [],
+    listeners: []
+  },
+
+  onCreate() {
+    this.loadNotifications()
+    this.initInterconnect()
+  },
+
+  subscribe(fn) {
+    if (typeof fn === 'function' && this.listeners.indexOf(fn) === -1) {
+      this.listeners.push(fn)
+    }
+  },
+
+  unsubscribe(fn) {
+    this.listeners = this.listeners.filter(l => l !== fn)
+  },
+
+  notifyListeners() {
+    this.listeners.forEach(fn => {
+      try {
+        fn(this.notifications)
+      } catch (e) {
+        console.error('GeoWatch listener error:', e)
+      }
+    })
+  },
+
+  loadNotifications() {
+    storage.get({
+      key: STORAGE_KEY,
+      default: '[]',
+      success: (raw) => {
+        try {
+          const parsed = JSON.parse(raw || '[]')
+          if (Array.isArray(parsed)) {
+            this.notifications = parsed
+            this.notifyListeners()
+          }
+        } catch (e) {
+          console.error('GeoWatch parse error:', e)
+        }
+      },
+      fail: (data, code) => {
+        console.error('GeoWatch storage.get fail:', code, data)
+      }
+    })
+  },
+
+  saveNotifications() {
+    storage.set({
+      key: STORAGE_KEY,
+      value: JSON.stringify(this.notifications),
+      fail: (data, code) => {
+        console.error('GeoWatch storage.set fail:', code, data)
+      }
+    })
+  },
+
+  addNotification(item) {
+    if (!item || (!item.title && !item.text)) return
+    const entry = {
+      id: item.id || String(Date.now()),
+      app: item.app || 'App',
+      title: item.title || '',
+      text: item.text || '',
+      ts: item.ts || Date.now()
+    }
+    const filtered = this.notifications.filter(n => n.id !== entry.id)
+    this.notifications = [entry, ...filtered].slice(0, MAX_ITEMS)
+    this.saveNotifications()
+    this.notifyListeners()
+
+    try {
+      vibrator.vibrate({ mode: 'short' })
+    } catch (e) {
+      // ignore if vibrator unavailable
+    }
+  },
+
+  deleteNotification(id) {
+    this.notifications = this.notifications.filter(n => n.id !== id)
+    this.saveNotifications()
+    this.notifyListeners()
+  },
+
+  clearAll() {
+    this.notifications = []
+    this.saveNotifications()
+    this.notifyListeners()
+  },
+
+  initInterconnect() {
+    try {
+      const conn = interconnect.instance()
+      this.conn = conn
+
+      conn.onmessage = (data) => {
+        try {
+          const raw = typeof data === 'string' ? data : data.data
+          const payload = typeof raw === 'string' ? JSON.parse(raw) : raw
+          if (!payload || !payload.type) return
+
+          if (payload.type === 'notif' && payload.item) {
+            this.addNotification(payload.item)
+          } else if (payload.type === 'batch' && Array.isArray(payload.items)) {
+            const incoming = payload.items.slice(0, MAX_ITEMS)
+            this.notifications = incoming
+            this.saveNotifications()
+            this.notifyListeners()
+          } else if (payload.type === 'clear') {
+            this.clearAll()
+          }
+        } catch (e) {
+          console.error('GeoWatch onmessage error:', e)
+        }
+      }
+
+      conn.onopen = () => {
+        console.log('GeoWatch interconnect opened')
+      }
+
+      conn.onclose = (data) => {
+        console.log('GeoWatch interconnect closed:', data)
+      }
+
+      conn.onerror = (data) => {
+        console.error('GeoWatch interconnect error:', data)
+      }
+    } catch (e) {
+      console.error('GeoWatch interconnect init failed:', e)
+    }
+  }
+}
+</script>

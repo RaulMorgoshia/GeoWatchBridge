@@ -1,0 +1,13 @@
+{
+  "name": "geowatch-history-s4",
+  "version": "1.0.0",
+  "description": "GeoWatchBridge Notification History QuickApp for Xiaomi Watch S4 (HyperOS / Vela)",
+  "scripts": {
+    "build": "npx aiot-cli build",
+    "release": "npx aiot-cli release",
+    "server": "npx aiot-cli server"
+  },
+  "devDependencies": {
+    "aiot-toolkit": "latest"
+  }
+}
